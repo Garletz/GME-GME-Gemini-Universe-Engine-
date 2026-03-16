@@ -1,6 +1,6 @@
-# DataVerse — GME (Gemini Universe Engine)
+# GME (Gemini Universe Engine)
 
-**DataVerse** is an immersive 3D multiverse where Gemini AI agents build entire worlds in real-time on a geodesic hexagonal sphere. The Architect agent sees the live 3D canvas, generates a Celestial Blueprint via Imagen 4, extracts 3D objects through Shape3D, and populates the sphere — all autonomously.
+GME is an immersive 3D multiverse where Gemini AI agents build entire worlds in real-time on a geodesic hexagonal sphere. The Architect agent sees the live 3D canvas, generates a Celestial Blueprint via Imagen 4, extracts 3D objects through Shape3D, and populates the sphere — all autonomously.
 
 Built for the **Gemini Developer Live Agent Challenge 2026**.
 
@@ -429,69 +429,231 @@ DataVerse/
 
 ---
 
-## Setup and Run Locally
+## Deploying on Google Cloud Platform
 
-### Prerequisites
-- Node.js 22+
-- Python 3.11+
-- A Gemini API key from [Google AI Studio](https://aistudio.google.com/)
-- (Optional) A Shape3D API key for 3D mesh generation
+This is the reference deployment that runs the full system. The architecture targets **Google Cloud Run** for the three services and assumes you have a GCP project ready.
 
-### 1. Clone and Install
-```bash
-git clone https://github.com/Garletz/GME-GME-Gemini-Universe-Engine-.git
-cd GME-GME-Gemini-Universe-Engine-
-npm install
-```
+```mermaid
+flowchart LR
+    subgraph PREREQ["Prerequisites"]
+        SDK["gcloud CLI<br/>authenticated"]
+        PROJECT["GCP Project<br/>billing enabled"]
+        APIS["APIs enabled:<br/>Cloud Run · Artifact Registry<br/>Cloud Build · Secret Manager"]
+    end
 
-### 2. Configure Environment
-```bash
-cp .env.example .env
-```
-Edit `.env`:
-```ini
-VITE_GEMINI_API_KEY=your_gemini_api_key_here
-VITE_GATEWAY_URL=http://localhost:8080
-VITE_WEBSOCKET_URL=ws://localhost:8080/ws
-```
+    subgraph BUILD["Step 1 — Build Images"]
+        AR["Artifact Registry<br/>us-central1-docker.pkg.dev<br/>/PROJECT/dataverse-repo"]
+        IMG_FE["frontend:sha<br/>(Node → Nginx)"]
+        IMG_GW["gateway:sha<br/>(Node.js Express)"]
+        IMG_ADK["adk-service:sha<br/>(Python FastAPI)"]
+    end
 
-### 3. Start the Frontend (Dev Mode)
-```bash
-npm run dev
-```
-Open [http://localhost:5173](http://localhost:5173)
+    subgraph SECRETS["Step 2 — Secrets"]
+        SM["Secret Manager<br/>GEMINI_API_KEY<br/>SHAPE3D_API_KEY"]
+    end
 
-### 4. (Optional) Start the Gateway
-```bash
-cd gateway
-npm install
-npm start
-```
+    subgraph DEPLOY["Step 3 — Deploy"]
+        CR_FRONT["Cloud Run<br/>frontdataverse<br/>Nginx SPA"]
+        subgraph CR_BACK["Cloud Run — backenddataverse"]
+            CR_GW["gateway container<br/>:8080 public"]
+            CR_ADK["adk sidecar<br/>:5000 internal"]
+        end
+    end
 
-### 5. (Optional) Start the ADK Service
-```bash
-cd adk_service
-pip install -r requirements.txt
-export GOOGLE_API_KEY=your_gemini_api_key_here
-export SHAPE3D_API_KEY=your_shape3d_api_key  # optional
-uvicorn main:app --reload --port 5000
+    PREREQ --> BUILD
+    BUILD --> AR
+    AR --> IMG_FE & IMG_GW & IMG_ADK
+    IMG_GW & IMG_ADK --> CR_BACK
+    IMG_FE --> CR_FRONT
+    SM --> CR_ADK
 ```
 
 ---
 
-## Environment Variables
+### Step 0 — Prerequisites
 
-| Variable | Required | Description |
+**Required tools:**
+```bash
+# Install Google Cloud CLI
+# https://cloud.google.com/sdk/docs/install
+gcloud auth login
+gcloud config set project YOUR_PROJECT_ID
+```
+
+**Enable required GCP APIs:**
+```bash
+gcloud services enable \
+  run.googleapis.com \
+  artifactregistry.googleapis.com \
+  cloudbuild.googleapis.com \
+  secretmanager.googleapis.com
+```
+
+**Create Artifact Registry repository:**
+```bash
+gcloud artifacts repositories create dataverse-repo \
+  --repository-format=docker \
+  --location=us-central1 \
+  --description="DataVerse container images"
+```
+
+---
+
+### Step 1 — Store API Keys in Secret Manager
+
+Never inject secrets as plain environment variables in production. Use Secret Manager:
+
+```bash
+# Gemini API key (from https://aistudio.google.com/)
+echo -n "YOUR_GEMINI_API_KEY" | \
+  gcloud secrets create GEMINI_API_KEY --data-file=-
+
+# Shape3D VM key (from your Shape3D provider)
+echo -n "YOUR_SHAPE3D_API_KEY" | \
+  gcloud secrets create SHAPE3D_API_KEY --data-file=-
+```
+
+Grant Cloud Run access to read the secrets:
+```bash
+PROJECT_NUMBER=$(gcloud projects describe $(gcloud config get-value project) --format='value(projectNumber)')
+
+gcloud secrets add-iam-policy-binding GEMINI_API_KEY \
+  --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+  --role="roles/secretmanager.secretAccessor"
+
+gcloud secrets add-iam-policy-binding SHAPE3D_API_KEY \
+  --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+  --role="roles/secretmanager.secretAccessor"
+```
+
+---
+
+### Step 2 — Build and Push Docker Images
+
+```bash
+PROJECT_ID=$(gcloud config get-value project)
+REGION="us-central1"
+REPO="${REGION}-docker.pkg.dev/${PROJECT_ID}/dataverse-repo"
+
+# Authenticate Docker with Artifact Registry
+gcloud auth configure-docker ${REGION}-docker.pkg.dev
+
+# --- Gateway (Node.js) ---
+docker build -t ${REPO}/gateway:latest ./gateway
+docker push ${REPO}/gateway:latest
+
+# --- ADK Service (Python FastAPI) ---
+docker build -t ${REPO}/adk-service:latest ./adk_service
+docker push ${REPO}/adk-service:latest
+
+# --- Frontend (Vite build → Nginx) ---
+# VITE_GATEWAY_URL will be the final Cloud Run URL of the backend
+docker build \
+  --build-arg VITE_GATEWAY_URL=https://backenddataverse-HASH-uc.a.run.app \
+  --build-arg VITE_WEBSOCKET_URL=wss://backenddataverse-HASH-uc.a.run.app/ws \
+  -t ${REPO}/frontend:latest .
+docker push ${REPO}/frontend:latest
+```
+
+> You can also trigger a full automated build using Cloud Build:
+> ```bash
+> gcloud builds submit --config cloudbuild.yaml
+> ```
+
+---
+
+### Step 3 — Deploy the Backend (Multi-Container Sidecar)
+
+The backend uses a **Cloud Run multi-container sidecar** pattern: the Node.js gateway is the public-facing container (`port 8080`), and the Python ADK service runs as a sidecar on `port 5000` accessible only via `localhost`.
+
+Edit `service.yaml` to replace image references and the ALLOWED_ORIGINS, then deploy:
+
+```bash
+gcloud run services replace service.yaml --region us-central1
+
+# Make it publicly accessible
+gcloud run services add-iam-policy-binding backenddataverse \
+  --region=us-central1 \
+  --member="allUsers" \
+  --role="roles/run.invoker"
+```
+
+Retrieve the backend URL:
+```bash
+BACKEND_URL=$(gcloud run services describe backenddataverse \
+  --region=us-central1 \
+  --format='value(status.url)')
+echo "Backend: ${BACKEND_URL}"
+```
+
+---
+
+### Step 4 — Deploy the Frontend
+
+```bash
+PROJECT_ID=$(gcloud config get-value project)
+REPO="us-central1-docker.pkg.dev/${PROJECT_ID}/dataverse-repo"
+
+gcloud run deploy frontdataverse \
+  --image ${REPO}/frontend:latest \
+  --region us-central1 \
+  --platform managed \
+  --allow-unauthenticated \
+  --port 8080
+```
+
+---
+
+### Step 5 — (Optional) Shape3D VM on Compute Engine
+
+Shape3D requires a **GPU VM** running the TripoSR / Hunyuan3D inference server. This is an external service; if you run your own instance:
+
+```bash
+# Create a GPU VM (NVIDIA T4)
+gcloud compute instances create shape3d-vm \
+  --zone=us-central1-a \
+  --machine-type=n1-standard-4 \
+  --accelerator="type=nvidia-tesla-t4,count=1" \
+  --image-family=debian-11 \
+  --image-project=debian-cloud \
+  --boot-disk-size=100GB \
+  --maintenance-policy=TERMINATE
+
+# SSH in and install CUDA + the Shape3D inference server
+gcloud compute ssh shape3d-vm --zone=us-central1-a
+```
+
+Once the server is running, expose it and set `SHAPE3D_API_URL` in your Cloud Run sidecar to its IP/endpoint. The ADK service calls `POST /generate` with a base64 JPEG and receives a GLB mesh.
+
+---
+
+### GCP Services Summary
+
+| Service | Role | Pricing Tier |
 |---|---|---|
-| `VITE_GEMINI_API_KEY` | Dev only | Gemini API key for direct dev access |
-| `VITE_GATEWAY_URL` | Yes | URL of the Node.js gateway |
-| `VITE_WEBSOCKET_URL` | Yes | WebSocket URL for the Narrator |
-| `GOOGLE_API_KEY` | Backend | Gemini key used by ADK service |
-| `SHAPE3D_API_KEY` | Optional | Shape3D VM key for 3D mesh generation |
-| `SHAPE3D_API_URL` | Optional | Shape3D VM endpoint URL |
+| **Cloud Run** | Hosts frontend, gateway, and ADK sidecar | Pay-per-request, scales to zero |
+| **Artifact Registry** | Stores Docker images | ~$0.10/GB/month |
+| **Cloud Build** | CI/CD — builds all 3 images on commit | 120 free minutes/day |
+| **Secret Manager** | Stores `GEMINI_API_KEY`, `SHAPE3D_API_KEY` | ~$0.06/secret/month |
+| **Compute Engine** (optional) | GPU VM for Shape3D TripoSR inference | N1+T4 ~$0.35/hr (preemptible) |
+| **Google AI Studio** | Gemini API keys (Gemini, Imagen, Embedding) | Free tier + pay-per-token |
 
-> **Never commit `.env`** — it is listed in `.gitignore`. Use `.env.example` as a template.
+---
 
+### Environment Variables Reference
+
+| Variable | Set in | Description |
+|---|---|---|
+| `GOOGLE_API_KEY` | Secret Manager | Gemini API key (all AI calls) |
+| `GEMINI_API_KEY` | Secret Manager | Alias for `GOOGLE_API_KEY` |
+| `SHAPE3D_API_KEY` | Secret Manager | Shape3D VM authentication key |
+| `SHAPE3D_API_URL` | Cloud Run env | Shape3D VM endpoint |
+| `EMBEDDING_DIM` | Cloud Run env | Vector dimensions — default `768` |
+| `MEMORY_TOP_K` | Cloud Run env | Memories retrieved per tick — default `5` |
+| `GATEWAY_ADK_SERVICE_URL` | Gateway env | Internal sidecar URL — `http://localhost:5000` |
+| `ALLOWED_ORIGINS` | Gateway env | Comma-separated CORS allowlist |
+| `VITE_GATEWAY_URL` | Frontend build arg | Backend Cloud Run URL |
+| `VITE_WEBSOCKET_URL` | Frontend build arg | Backend WebSocket URL (`wss://...`) |
 ---
 
 ## Key Features
