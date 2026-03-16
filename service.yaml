@@ -10,7 +10,7 @@ spec:
       containers:
         # Container 1: Gateway (Node.js) - Entry point
         - name: gateway
-          image: gcr.io/opendatahive-489112/gateway:latest
+          image: us-central1-docker.pkg.dev/YOUR_PROJECT_ID/dataverse-repo/gateway:latest
           ports:
             - containerPort: 8080
           env:
@@ -19,15 +19,15 @@ spec:
             - name: VERTEX_LOCATION
               value: "us-central1"
             - name: GOOGLE_CLOUD_PROJECT
-              value: "opendatahive-489112"
+              value: "YOUR_PROJECT_ID"
             - name: ALLOWED_ORIGINS
-              value: "https://frontdataverse-608607397264.us-central1.run.app,http://localhost:5173"
+              value: "https://your-frontend-url.run.app,http://localhost:5173"
             - name: DEPLOY_ID
               value: "20260316-1100"
 
         # Container 2: ADK Service (Python) - Sidecar
         - name: adk
-          image: gcr.io/opendatahive-489112/adk-service:latest
+          image: us-central1-docker.pkg.dev/YOUR_PROJECT_ID/dataverse-repo/adk-service:latest
           env:
             - name: PORT
               value: "5000"
