@@ -608,7 +608,7 @@ gcloud run deploy frontdataverse \
 
 Shape3D requires a **GPU VM** running the TripoSR / Hunyuan3D inference server. We have open-sourced the complete VM inference server code and setup guide here:
 
-👉 **[Shape3D Inference Server Repository](https://github.com/Garletz/dualgradletriposr-hunyuan3d)**
+👉 **[Shape3D Inference Server Repository](https://github.com/Garletz/dualgradletriposr-huya..)**
 
 If you want to run your own instance:
 
