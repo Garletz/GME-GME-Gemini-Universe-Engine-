@@ -1,0 +1,103 @@
+steps:
+  # =========================================================
+  # 1) Build & Push Node.js Gateway
+  # =========================================================
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['build', '-t', '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/gateway:${COMMIT_SHA}', './gateway']
+    id: 'build-gateway'
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/gateway:${COMMIT_SHA}']
+    id: 'push-gateway'
+    waitFor: ['build-gateway']
+
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - 'dataverse-gateway'
+      - '--image'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/gateway:${COMMIT_SHA}'
+      - '--region'
+      - '${_REGION}'
+      - '--platform'
+      - 'managed'
+      - '--allow-unauthenticated'
+      - '--set-env-vars'
+      - 'GATEWAY_ADK_SERVICE_URL=https://dataverse-adk-service-xxx.run.app,VERTEX_LOCATION=${_REGION}'
+    id: 'deploy-gateway'
+    waitFor: ['push-gateway']
+
+  # =========================================================
+  # 2) Build & Push Python ADK Service
+  # =========================================================
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['build', '-t', '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/adk-service:${COMMIT_SHA}', './adk_service']
+    id: 'build-adk'
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/adk-service:${COMMIT_SHA}']
+    id: 'push-adk'
+    waitFor: ['build-adk']
+
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - 'dataverse-adk-service'
+      - '--image'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/adk-service:${COMMIT_SHA}'
+      - '--region'
+      - '${_REGION}'
+      - '--platform'
+      - 'managed'
+      - '--allow-unauthenticated'
+      - '--set-secrets'
+      - 'GOOGLE_API_KEY=GEMINI_API_KEY:latest'
+    id: 'deploy-adk'
+    waitFor: ['push-adk']
+
+  # =========================================================
+  # 3) Build & Push Frontend (React/Vite via NGINX)
+  # =========================================================
+  - name: 'gcr.io/cloud-builders/docker'
+    # Utiliser les arguments de construction Docker pour passer les URL des services Cloud Run au FrontEnd lors de la prod
+    args: 
+      - 'build'
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/frontend:${COMMIT_SHA}'
+      - '.'
+    id: 'build-frontend'
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/frontend:${COMMIT_SHA}']
+    id: 'push-frontend'
+    waitFor: ['build-frontend']
+
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - 'dataverse-frontend'
+      - '--image'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/frontend:${COMMIT_SHA}'
+      - '--region'
+      - '${_REGION}'
+      - '--platform'
+      - 'managed'
+      - '--allow-unauthenticated'
+      - '--set-env-vars'
+      # Ces URL doivent correspondre aux URL Cloud Run finales de la Gateway.
+      - 'VITE_GATEWAY_URL=https://dataverse-gateway-xxx.run.app,VITE_WEBSOCKET_URL=wss://dataverse-gateway-xxx.run.app/ws' 
+    id: 'deploy-frontend'
+    waitFor: ['push-frontend']
+
+substitutions:
+  _REGION: 'us-central1'
+  _REPO_NAME: 'dataverse-repo'
+
+options:
+  logging: CLOUD_LOGGING_ONLY

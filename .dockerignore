@@ -1,0 +1,10 @@
+node_modules
+# dist retiré pour déploiement local
+.git
+.env
+*.log
+.vscode
+.idea
+adk_service
+gateway
+tsbuildinfo

@@ -1,0 +1,12 @@
+.gcloudignore
+.git
+.gitignore
+node_modules
+dist
+adk_service
+gateway
+*.log
+.env
+.vscode
+.idea
+tsbuildinfo

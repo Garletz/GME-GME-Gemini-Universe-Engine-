@@ -1,0 +1,49 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: backenddataverse
+  annotations:
+    run.googleapis.com/launch-stage: BETA
+spec:
+  template:
+    spec:
+      containers:
+        # Container 1: Gateway (Node.js) - Entry point
+        - name: gateway
+          image: gcr.io/opendatahive-489112/gateway:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: GATEWAY_ADK_SERVICE_URL
+              value: "http://localhost:5000"
+            - name: VERTEX_LOCATION
+              value: "us-central1"
+            - name: GOOGLE_CLOUD_PROJECT
+              value: "opendatahive-489112"
+            - name: ALLOWED_ORIGINS
+              value: "https://frontdataverse-608607397264.us-central1.run.app,http://localhost:5173"
+            - name: DEPLOY_ID
+              value: "20260316-1100"
+
+        # Container 2: ADK Service (Python) - Sidecar
+        - name: adk
+          image: gcr.io/opendatahive-489112/adk-service:latest
+          env:
+            - name: PORT
+              value: "5000"
+            - name: ADK_PORT
+              value: "5000"
+            - name: GOOGLE_API_KEY
+              value: "REPLACE_WITH_YOUR_GEMINI_API_KEY"
+            - name: GEMINI_API_KEY
+              value: "REPLACE_WITH_YOUR_GEMINI_API_KEY"
+            - name: EMBEDDING_DIM
+              value: "768"
+            - name: MEMORY_TOP_K
+              value: "5"
+            - name: SHAPE3D_API_KEY
+              value: "REPLACE_WITH_YOUR_SHAPE3D_API_KEY"
+            - name: SHAPE3D_API_URL
+              value: "https://your-shape3d-endpoint.com"
+            - name: DEPLOY_ID
+              value: "20260316-1100"

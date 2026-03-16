@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+gateway/node_modules/
+
+# Build output
+dist/
+deploy_tmp/
+
+# Environment variables (NEVER commit secrets)
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+temp_logs.txt
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# TypeScript build cache
+tsconfig.tsbuildinfo
+
+# Test/debug scripts with potential secrets
+test_gen.py
+test_gemini_3_1.py
+diagnose_models.py
+list_models.py
+list_models_v2.py
+model_list.txt
+
+# Gemini agent directory
+.gemini/
